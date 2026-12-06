@@ -87,10 +87,16 @@ func show_title() -> void:
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.offset_left = 80
 	v.offset_right = -80
-	v.offset_top = 260
+	v.offset_top = 200
 	v.offset_bottom = -120
 	v.add_theme_constant_override("separation", 26)
 	ui.add_child(v)
+	var logo := TextureRect.new()
+	logo.texture = load("res://icon.png")
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.custom_minimum_size = Vector2(0, 300)
+	v.add_child(logo)
 	var t1 := UiKit.label("DEEP CLEAN", 150, UiKit.ACCENT)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t1.add_theme_constant_override("outline_size", 18)

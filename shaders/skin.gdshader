@@ -62,7 +62,9 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 0.7 + age * 0.4;
 	float w = wet * (1.0 - dry) * (0.6 + 0.4 * mottle);
 	ROUGHNESS = mix(0.62, 0.18, w);
-	SPECULAR = 0.5;
+	SPECULAR = 0.55;
+	CLEARCOAT = w * 0.7;
+	CLEARCOAT_ROUGHNESS = 0.12;
 	// a whisper of warm emission fakes light scattering through skin
 	EMISSION = col * vec3(0.10, 0.025, 0.02) * (1.0 - v_flare);
 	BACKLIGHT = vec3(0.6, 0.15, 0.1);

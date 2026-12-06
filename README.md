@@ -4,4 +4,4 @@
 
 ## Install on Android
 
-Download [DeepCleanEarClinic-v0.2.apk](https://github.com/yousirname33/deep-clean-ear-clinic/raw/main/download/DeepCleanEarClinic-v0.2.apk) on your phone, open it, and allow your browser to install unknown apps if asked.
+Download [DeepCleanEarClinic-v0.3.apk](https://github.com/yousirname33/deep-clean-ear-clinic/raw/main/download/DeepCleanEarClinic-v0.3.apk) on your phone, open it, and allow your browser to install unknown apps if asked.

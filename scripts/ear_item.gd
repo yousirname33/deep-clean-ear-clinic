@@ -18,6 +18,13 @@ var loose := false
 var smooth := false
 var removed_with := 0
 var wobble := 0.0
+var soft_base := 0.5     # how squishy this glob is when dry
+var press := 0.0         # smoothed dent depth
+var jig := Vector3.ZERO  # jelly offset (object space)
+var jig_v := Vector3.ZERO
+var crack := 0.0
+var pull_vis := 0.0
+var chips_done := 0
 var node: Node3D
 var mat: ShaderMaterial
 var anchor := Vector3.ZERO     # world position when attached
@@ -73,3 +80,13 @@ func hit(p: Vector3) -> float:
 			best = minf(best, c.distance_to(p))
 		return best - 0.03
 	return center().distance_to(p) - size * (1.0 - suck * 0.85)
+
+## Current squishiness: water softens hard wax.
+func softness() -> float:
+	match type:
+		HARD, PLUG:
+			return lerpf(soft_base, 0.75, clampf(1.0 - hardness, 0.0, 1.0))
+	return soft_base
+
+func is_glob() -> bool:
+	return type in [SOFT, HARD, PLUG, PUS, FLAKE]

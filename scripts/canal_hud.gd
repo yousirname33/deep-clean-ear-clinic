@@ -17,6 +17,9 @@ var tool_btns: Array[Button] = []
 var popups: Array = []
 var pause_btn: Button
 var paused_panel: Control
+var left_box: HFlowContainer
+var left_t := 0.0
+var left_sig := ""
 
 func _ready() -> void:
 	layer = 2
@@ -74,6 +77,23 @@ func _ready() -> void:
 	depth_bar.offset_top = 420
 	depth_bar.offset_bottom = -420
 	root.add_child(depth_bar)
+
+	# what is still in the ear, as chips under the scope
+	var lp := VBoxContainer.new()
+	lp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lp.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	lp.offset_left = 40
+	lp.offset_right = -200
+	lp.offset_top = 1600
+	lp.offset_bottom = 1900
+	lp.add_theme_constant_override("separation", 10)
+	root.add_child(lp)
+	lp.add_child(UiKit.label("STILL IN THE EAR", 28, Color(1, 1, 1, 0.45)))
+	left_box = HFlowContainer.new()
+	left_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_box.add_theme_constant_override("h_separation", 12)
+	left_box.add_theme_constant_override("v_separation", 12)
+	lp.add_child(left_box)
 
 	hint_panel = PanelContainer.new()
 	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -145,6 +165,10 @@ func update_hud() -> void:
 	combo_lbl.scale = combo_lbl.scale.lerp(Vector2.ONE, minf(1.0, dt * 8.0))
 	comfort.queue_redraw()
 	depth_bar.queue_redraw()
+	left_t -= dt
+	if left_t <= 0.0:
+		left_t = 0.25
+		_refresh_left()
 	if hint_time > 0.0:
 		hint_time -= dt
 		if hint_time <= 0.0:
@@ -260,3 +284,34 @@ class ToolButton extends Button:
 				draw_line(c + Vector2(a * 0.9, a * 0.9), c - Vector2(a * 0.5, a * 0.5), Color(0.85, 0.93, 1.0), 14.0, true)
 				for i in 3:
 					draw_circle(c - Vector2(a * 0.85, a * 0.85) + Vector2(i * 9 - 9, -i * 9 + 9), 5.0, Color(0.35, 0.72, 0.94))
+
+const CHIP_COLORS := [Color(0.95, 0.66, 0.16), Color(0.93, 0.88, 0.72), Color(0.55, 0.32, 0.12), Color(0.45, 0.25, 0.1), Color(0.3, 0.25, 0.2), Color(0.95, 0.3, 0.55), Color(0.35, 0.6, 0.3), Color(0.85, 0.85, 0.35)]
+
+func _refresh_left() -> void:
+	var counts := {}
+	for it in game.items:
+		if it.state == EarItem.ATTACHED or it.state == EarItem.PULLING:
+			counts[it.type] = int(counts.get(it.type, 0)) + 1
+	var sig := str(counts)
+	if sig == left_sig:
+		return
+	left_sig = sig
+	for c in left_box.get_children():
+		c.queue_free()
+	if counts.is_empty():
+		left_box.add_child(UiKit.label("Nothing! Back out to finish.", 34, Color(0.55, 1, 0.7)))
+		return
+	for t in counts:
+		var chip := PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_theme_stylebox_override("panel", UiKit.flat(Color(1, 1, 1, 0.07), 26, CHIP_COLORS[t] * Color(1, 1, 1, 0.7)))
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		chip.add_child(h)
+		var dot := ColorRect.new()
+		dot.color = CHIP_COLORS[t]
+		dot.custom_minimum_size = Vector2(22, 22)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(dot)
+		h.add_child(UiKit.label("%s  x%d" % [EarItem.NAMES[t].capitalize(), counts[t]], 32, Color(1, 1, 1, 0.9)))
+		left_box.add_child(chip)

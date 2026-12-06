@@ -3,11 +3,11 @@ extends RefCounted
 ## Procedural 3D models of the instruments. Each model's tip sits at the local origin and
 ## the instrument extends along +Z (back toward the viewer).
 
-static func steel() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.78, 0.8, 0.83)
-	m.metallic = 1.0
-	m.roughness = 0.22
+static func steel(tint := Color(0.82, 0.84, 0.88), env := 0.55) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/steel.gdshader")
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("env_k", env)
 	return m
 
 static func _cyl(top: float, bottom: float, h: float, mat: Material, sides := 16) -> MeshInstance3D:
@@ -57,14 +57,24 @@ static func build(tool: int) -> Node3D:
 			rod(root, Vector3(0, 0, 0.018), Vector3(0, -0.004, 0.16), 0.0035, 0.004, st)
 			rod(root, Vector3(0, -0.004, 0.16), Vector3(0, -0.02, 1.4), 0.006, 0.012, st)
 		CanalGame.TWEEZERS:
+			# two jaws hinged further back; each jaw lives under a pivot so it can open cleanly
 			for sgn in [-1.0, 1.0]:
-				var prong := rod(root, Vector3(sgn * 0.006, 0, 0), Vector3(sgn * 0.022, -0.004, 0.32), 0.0028, 0.0055, st)
-				prong.name = "Prong%d" % int(sgn)
-				rod(root, Vector3(sgn * 0.022, -0.004, 0.32), Vector3(sgn * 0.03, -0.02, 1.4), 0.007, 0.009, st)
+				var pivot := Node3D.new()
+				pivot.name = "Prong%d" % int(sgn)
+				pivot.position = Vector3(sgn * 0.016, -0.004, 0.34)
+				root.add_child(pivot)
+				var tipp := Vector3(sgn * 0.0035, 0.0, 0.0) - pivot.position
+				rod(pivot, tipp, tipp + Vector3(sgn * 0.003, 0.0, 0.05), 0.0018, 0.0026, st, 10)
+				rod(pivot, tipp + Vector3(sgn * 0.003, 0.0, 0.05), Vector3.ZERO, 0.0026, 0.005, st, 10)
+				# serrated grip at the jaw tip
+				for k in 4:
+					var tooth := _cyl(0.0012, 0.0012, 0.004, st, 6)
+					tooth.rotation_degrees = Vector3(0, 0, 90)
+					tooth.position = tipp + Vector3(-sgn * 0.0012, 0.0, 0.004 + k * 0.006)
+					pivot.add_child(tooth)
+				rod(root, pivot.position, Vector3(sgn * 0.028, -0.02, 1.4), 0.006, 0.009, st)
 		CanalGame.SUCTION:
-			var tube := steel()
-			tube.albedo_color = Color(0.62, 0.65, 0.7)
-			tube.roughness = 0.3
+			var tube := steel(Color(0.6, 0.64, 0.7), 0.45)
 			rod(root, Vector3(0, 0, 0.0), Vector3(0, -0.006, 0.35), 0.009, 0.011, tube)
 			rod(root, Vector3(0, -0.006, 0.35), Vector3(0, -0.03, 1.4), 0.014, 0.02, tube)
 			var hole := StandardMaterial3D.new()

@@ -29,6 +29,12 @@ var steer_index := -1
 var depth_index := -1
 var finger_down := false
 var autoplay := false
+var look_sm := Vector3.ZERO
+var prev_tip := Vector3.ZERO
+var squish_cd := 0.0
+var off_in := Vector2.ZERO     # raw input targets; off/depth ease toward them
+var depth_in := -0.6
+var input_init := false
 
 # game state
 var pain := 0.0
@@ -115,11 +121,22 @@ func _build_world() -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
 	e.glow_enabled = true
 	e.glow_intensity = 0.3
+	e.glow_hdr_threshold = 0.9
+	e.glow_bloom = 0.05
+	# depth haze: the canal falls off into warm darkness instead of a flat tube
+	e.fog_enabled = true
+	e.fog_light_color = Color(0.16, 0.05, 0.035)
+	e.fog_density = 0.2
+	e.fog_sky_affect = 0.0
+	e.adjustment_enabled = false
+	e.adjustment_saturation = 1.12
+	e.adjustment_contrast = 1.08
 	we.environment = e
 	add_child(we)
 
 	cam = Camera3D.new()
-	cam.fov = 76 + 5 * Game.up("lamp")
+	cam.keep_aspect = Camera3D.KEEP_WIDTH
+	cam.fov = 74 + 4 * Game.up("lamp")
 	cam.near = 0.004
 	cam.far = 12
 	cam.current = true
@@ -318,6 +335,13 @@ func _make_item_node(it: EarItem, r2: RandomNumberGenerator) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	it.mat = _wax_material(it.type, r2)
+	match it.type:
+		EarItem.SOFT: it.soft_base = r2.randf_range(0.7, 1.0)
+		EarItem.PUS: it.soft_base = 1.0
+		EarItem.FLAKE: it.soft_base = r2.randf_range(0.08, 0.2)
+		EarItem.HARD: it.soft_base = r2.randf_range(0.05, 0.25)
+		EarItem.PLUG: it.soft_base = 0.15
+	it.mat.set_shader_parameter("softness", it.soft_base)
 	mi.material_override = it.mat
 	it.node = mi
 	add_child(mi)
@@ -468,10 +492,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 	elif ev is InputEventScreenDrag:
 		var k := 1080.0 / vs.x
 		if ev.index == steer_index:
-			off += Vector2(ev.relative.x, -ev.relative.y) * 0.0011 * k
+			off_in += Vector2(ev.relative.x, -ev.relative.y) * 0.0011 * k
 			moved += ev.relative.length()
 		elif ev.index == depth_index:
-			depth += -ev.relative.y * 0.0042 * k
+			depth_in += -ev.relative.y * 0.0042 * k
 
 # ---------------- update ----------------
 func _process(dt: float) -> void:
@@ -492,8 +516,25 @@ func _process(dt: float) -> void:
 		time_left = 0.0
 		_end(RES_TIMEOUT)
 		return
+	squish_cd -= dt
 	drum_cd -= dt; scrape_cd -= dt; wrong_cd -= dt; near_drum_cd -= dt
+	if autoplay or not input_init:
+		off_in = off
+		depth_in = depth
+		input_init = true
+	else:
+		# critically damped easing toward the finger: removes touch jitter but stays responsive
+		var ke := 1.0 - exp(-dt * 16.0)
+		off = off.lerp(off_in, ke)
+		depth = lerpf(depth, depth_in, 1.0 - exp(-dt * 12.0))
 	_constrain(dt)
+	if not autoplay:
+		depth_in = clampf(depth_in, -0.75, depth + 0.04)
+		var lim_in := canal.wall_radius(s_tip, atan2(off_in.y, off_in.x)) - TOOL_R + 0.012
+		if s_tip < -0.05:
+			lim_in = maxf(lim_in, 0.3)
+		if off_in.length() > lim_in:
+			off_in = off_in.normalized() * lim_in
 	_update_view(dt)
 
 	sucking = false
@@ -524,12 +565,7 @@ func _process(dt: float) -> void:
 		_bank_carried()
 
 	_update_bugs(dt)
-	for it in items:
-		if it.wobble > 0.0:
-			it.wobble = maxf(0.0, it.wobble - dt * 2.5)
-			if it.state == EarItem.ATTACHED and it.type != EarItem.HAIR and it.type != EarItem.BUG:
-				var w := sin(it.wobble * 30.0) * it.wobble * 0.004
-				it.node.global_position = it.anchor + canal.inward(it.s, it.ang) * w
+	_glob_physics(dt)
 
 	pain = maxf(0.0, pain - dt * 9.0)
 	if pain >= 100.0:
@@ -612,13 +648,15 @@ func _blood_speck() -> void:
 
 func _update_view(dt: float) -> void:
 	var b := canal.frame(depth)
-	var target_pos := canal.center(depth) + b.x * off.x * 0.35 + b.y * (off.y * 0.35 + 0.02)
-	var k := 1.0 - exp(-dt * 10.0)
+	# the scope rides behind the instrument and leans toward wherever the tip is
+	var target_pos := canal.center(depth) + b.x * off.x * 0.55 + b.y * (off.y * 0.55 + 0.012)
+	var k := 1.0 - exp(-dt * 11.0)
 	if cam.global_position == Vector3.ZERO:
 		k = 1.0
 	cam.global_position = cam.global_position.lerp(target_pos, k)
-	var look := tip.lerp(canal.center(s_tip + 0.35), 0.5)
-	var desired := cam.global_transform.looking_at(look, b.y)
+	var look := tip.lerp(canal.center(s_tip + 0.3), 0.15)
+	look_sm = look if look_sm == Vector3.ZERO else look_sm.lerp(look, 1.0 - exp(-dt * 9.0))
+	var desired := cam.global_transform.looking_at(look_sm, b.y)
 	cam.global_transform = cam.global_transform.interpolate_with(desired, k)
 	if shake > 0.0:
 		cam.global_position += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake * 0.03
@@ -633,7 +671,7 @@ func _update_view(dt: float) -> void:
 		var closed := pull_item != null or not carried.is_empty()
 		for n in tool_node.get_children():
 			if n.name.begins_with("Prong"):
-				n.rotation.y = 0.0 if closed else (0.02 if n.name.ends_with("-1") else -0.02)
+				n.rotation.y = lerpf(n.rotation.y, 0.0 if closed else (0.06 if n.name.ends_with("-1") else -0.06), 0.3)
 	water.global_transform = Transform3D(Basis(xdir, ydir, zdir), tip)
 	suck_fx.global_position = tip
 
@@ -683,6 +721,76 @@ func _try_grab() -> void:
 	Sfx.play("grab", 0.7)
 	Sfx.buzz(10)
 
+## Squish, sway and crack wax depending on how soft each glob is.
+func _glob_physics(dt: float) -> void:
+	var tip_vel := (tip - prev_tip) / maxf(dt, 0.001)
+	prev_tip = tip
+	for it in items:
+		if it.wobble > 0.0:
+			it.wobble = maxf(0.0, it.wobble - dt * 2.5)
+		if not it.is_glob() or it.mat == null or it.state == EarItem.GONE:
+			continue
+		var soft := it.softness()
+		it.mat.set_shader_parameter("softness", soft)
+		var inv := it.node.global_transform.affine_inverse()
+		var local_tip := inv * tip
+		var press_t := 0.0
+		if it.state == EarItem.ATTACHED:
+			var d := it.hit(tip)
+			if d < TOOL_R * 1.6:
+				press_t = clampf((TOOL_R * 1.6 - d) / maxf(it.size, 0.01) * 2.2, 0.0, 0.9) * (0.25 + 0.75 * soft)
+				# moving the tool through it drags the jelly along
+				var lv := inv.basis * tip_vel
+				it.jig_v += lv.limit_length(4.0) * dt * 6.0 * soft
+				if press_t > 0.2 and squish_cd <= 0.0 and soft > 0.5:
+					squish_cd = 0.35
+					Sfx.play("squelch", 0.25 + 0.3 * press_t, randf_range(1.1, 1.5))
+					Sfx.buzz(8)
+		if it.wobble > 0.0:
+			it.jig_v += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * it.wobble * dt * 30.0 * (0.2 + soft)
+		it.press = lerpf(it.press, press_t, 1.0 - exp(-dt * 18.0))
+		# damped spring: soft wax wobbles slowly and long, hard wax barely moves
+		var kk := lerpf(900.0, 160.0, soft)
+		var damp := lerpf(40.0, 7.0, soft)
+		it.jig_v += (-it.jig * kk - it.jig_v * damp) * dt
+		it.jig += it.jig_v * dt
+		it.jig = it.jig.limit_length(0.35 * soft + 0.03)
+		it.mat.set_shader_parameter("press_pos", local_tip.limit_length(1.2))
+		it.mat.set_shader_parameter("press_amt", it.press)
+		it.mat.set_shader_parameter("jiggle", it.jig)
+		it.mat.set_shader_parameter("crack", it.crack)
+		if it != pull_item and it.state == EarItem.ATTACHED:
+			it.mat.set_shader_parameter("pull_amount", it.pull_vis)
+			it.pull_vis = lerpf(it.pull_vis, 0.0, 1.0 - exp(-dt * 7.0))
+		
+func _chips(at: Vector3, it: EarItem, n: int) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = n
+	p.lifetime = 0.9
+	p.explosiveness = 0.95
+	p.local_coords = false
+	p.spread = 70.0
+	p.direction = canal.inward(it.s, it.ang) if it.type != EarItem.PLUG else -canal.tangent(it.s)
+	p.initial_velocity_min = 0.25
+	p.initial_velocity_max = 0.7
+	p.gravity = Vector3(0, -1.6, 0)
+	p.angular_velocity_min = -720.0
+	p.angular_velocity_max = 720.0
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.4
+	var m := BoxMesh.new()
+	m.size = Vector3(0.007, 0.003, 0.006)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.92, 0.86, 0.7) if it.type == EarItem.FLAKE else Color(0.55, 0.34, 0.14)
+	mat.roughness = 0.6
+	m.material = mat
+	p.mesh = m
+	add_child(p)
+	p.global_position = at
+	p.emitting = true
+	get_tree().create_timer(1.6).timeout.connect(p.queue_free)
+
 func _update_pull(dt: float) -> void:
 	var it := pull_item
 	if not finger_down:
@@ -701,11 +809,30 @@ func _update_pull(dt: float) -> void:
 			pts.append(it.hair_pts[0].lerp(tip, f) + (it.hair_pts[i] - it.hair_pts[0].lerp(it.hair_pts[n - 1], f)) * (1.0 - minf(1.0, stretch)) * 0.5)
 		_rebuild_hair(it, pts)
 	elif it.type != EarItem.BUG:
+		var soft := it.softness()
 		if it.mat:
 			var local := it.node.global_transform.basis.inverse() * dir
 			it.mat.set_shader_parameter("pull_dir", local)
-			it.mat.set_shader_parameter("pull_amount", minf(1.0, stretch) * 0.6)
-		_show_strand(it.anchor, tip, it.size * 0.35 * (1.0 - 0.6 * minf(1.0, stretch)), it)
+			# soft wax stretches into a long gooey neck, hard wax barely gives before it breaks
+			it.mat.set_shader_parameter("pull_amount", minf(1.0, stretch) * lerpf(0.12, 0.95, soft))
+		if soft > 0.45 or it.type == EarItem.FLAKE:
+			if it.type == EarItem.FLAKE:
+				strand.visible = false
+			else:
+				_show_strand(it.anchor, tip, it.size * 0.32 * (1.0 - 0.75 * minf(1.0, stretch)) * soft, it)
+		else:
+			strand.visible = false
+			# hard wax: cracks spread and chips fly as you lever it
+			it.crack = maxf(it.crack, minf(1.0, stretch * 1.2))
+			var stage := int(stretch * 3.0)
+			if stage > it.chips_done:
+				it.chips_done = stage
+				_chips(it.center(), it, 6 + stage * 3)
+				Sfx.play("scrape", 0.9, 0.55 + stage * 0.12)
+				Sfx.play("click", 0.5, 0.6)
+				Sfx.buzz(25 + stage * 10)
+				shake = maxf(shake, 0.06 * stage)
+				hud.popup("CRACK!" if stage >= 2 else "crack", Color(0.95, 0.72, 0.4))
 	if stretch >= 1.0:
 		_pop_item(it)
 	elif int(pull_time * 10.0) % 2 == 0 and stretch > 0.4:
@@ -750,6 +877,10 @@ func _pop_item(it: EarItem) -> void:
 	it.state = EarItem.CARRIED
 	if it.mat:
 		it.mat.set_shader_parameter("pull_amount", 0.0)
+		it.mat.set_shader_parameter("press_amt", 0.0)
+	it.jig_v += Vector3(0, 0, 2.5) * it.softness()
+	if it.softness() < 0.45 and it.type in [EarItem.HARD, EarItem.PLUG, EarItem.FLAKE]:
+		_chips(it.center(), it, 22 if it.type == EarItem.PLUG else 12)
 	var offv := it.center() - tip
 	it.carry_offset = offv.normalized() * minf(offv.length(), it.size * 0.3) if it.type != EarItem.HAIR else Vector3.ZERO
 	if it.type != EarItem.HAIR:
@@ -876,6 +1007,9 @@ func _do_suction(dt: float) -> void:
 		it.wobble = maxf(it.wobble, 0.25)
 		if it.mat:
 			it.mat.set_shader_parameter("suck", it.suck)
+			var ld := it.node.global_transform.basis.inverse() * (tip - it.center())
+			it.mat.set_shader_parameter("pull_dir", ld)
+			it.pull_vis = maxf(it.pull_vis, (0.35 + 0.5 * it.softness()) * minf(1.0, it.suck * 3.0) * (0.8 + 0.2 * sin(t_elapsed * 40.0)))
 		var sm := (suck_fx.mesh as SphereMesh).material as StandardMaterial3D
 		sm.albedo_color = Color(0.9, 0.65, 0.2) if it.type != EarItem.PUS else Color(0.85, 0.85, 0.3)
 		if it.suck >= 1.0:

@@ -69,16 +69,18 @@ uniform sampler2D n : filter_linear_mipmap, repeat_enable;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec2 g = wp.xz / 0.6;
-	vec2 f = fract(g);
-	float grout = step(0.985, max(f.x, f.y)) ;
-	float speck = texture(n, wp.xz * 0.7).r;
-	vec2 cell = floor(g);
-	float alt = mod(cell.x + cell.y, 2.0);
-	vec3 base = mix(vec3(0.78, 0.76, 0.72), vec3(0.72, 0.71, 0.68), alt) * (0.92 + speck * 0.12);
-	ALBEDO = mix(base, vec3(0.45, 0.44, 0.42), grout);
-	ROUGHNESS = 0.32 + speck * 0.2;
-	SPECULAR = 0.6;
+	// warm oak planks with staggered joints and grain
+	float row = floor(wp.z / 0.18);
+	float off = fract(row * 0.37) * 1.4;
+	float plank = floor((wp.x + off) / 1.4);
+	float id = fract(sin(row * 12.9 + plank * 78.2) * 43758.5);
+	float seam = step(0.97, fract(wp.z / 0.18)) + step(0.995, fract((wp.x + off) / 1.4));
+	float grain = texture(n, vec2(wp.x * 0.25 + id, wp.z * 3.0)).r;
+	float fine = texture(n, vec2(wp.x * 2.0, wp.z * 14.0 + id * 3.0)).r;
+	vec3 base = mix(vec3(0.55, 0.36, 0.22), vec3(0.72, 0.5, 0.32), id) * (0.82 + grain * 0.25 + fine * 0.08);
+	ALBEDO = mix(base, base * 0.45, clamp(seam, 0.0, 1.0));
+	ROUGHNESS = 0.28 + fine * 0.25;
+	SPECULAR = 0.55;
 }
 """
 	var m := ShaderMaterial.new()
@@ -123,36 +125,68 @@ func _build_room() -> void:
 	add_child(we)
 
 	cam = Camera3D.new()
-	cam.position = Vector3(0.15, 1.32, 1.05)
+	cam.position = Vector3(0.2, 1.3, 0.85)
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
 	cam.fov = 62
 	cam.current = true
 	add_child(cam)
 	cam.look_at(Vector3(0.3, 1.02, -1.0))
 
-	var wall := _wall_material(Color(0.86, 0.9, 0.88))
-	var accent := _wall_material(Color(0.35, 0.55, 0.58))
+	var wall := _wall_material(Color(0.95, 0.9, 0.82))
+	var accent := _wall_material(Color(0.16, 0.42, 0.45))
 	box(Vector3(9, 0.1, 9), Vector3(0, -0.05, 0), _floor_material())
 	box(Vector3(9, 3.2, 0.1), Vector3(0, 1.6, -3.2), wall)          # back wall
 	box(Vector3(9, 1.0, 0.11), Vector3(0, 0.5, -3.14), accent)      # wainscot
 	box(Vector3(0.1, 3.2, 9), Vector3(-3.4, 1.6, 0), wall)          # left wall
 	box(Vector3(0.1, 3.2, 9), Vector3(3.4, 1.6, 0), wall)           # right wall
 	box(Vector3(9, 0.1, 9), Vector3(0, 3.2, 0), mat(Color(0.95, 0.95, 0.94), 0.9))
-	# ceiling light panels
-	var lightm := StandardMaterial3D.new()
-	lightm.albedo_color = Color(1, 1, 1)
-	lightm.emission_enabled = true
-	lightm.emission = Color(1.0, 0.97, 0.9)
-	lightm.emission_energy_multiplier = 2.5
-	for x in [-1.6, 1.6]:
-		for z in [-1.5, 1.0]:
-			box(Vector3(1.2, 0.02, 0.6), Vector3(x, 3.14, z), lightm)
-			var ol := OmniLight3D.new()
-			ol.position = Vector3(x, 2.8, z)
-			ol.light_energy = 0.9
-			ol.omni_range = 5.0
-			ol.light_color = Color(1.0, 0.96, 0.9)
-			add_child(ol)
+	# pendant lamps with a warm glow
+	var shade_m := mat(Color(0.95, 0.55, 0.2), 0.35)
+	var bulb := StandardMaterial3D.new()
+	bulb.albedo_color = Color(1, 0.9, 0.7)
+	bulb.emission_enabled = true
+	bulb.emission = Color(1.0, 0.82, 0.55)
+	bulb.emission_energy_multiplier = 6.0
+	for x in [-2.3, 1.1]:
+		var z := -1.7
+		cyl(0.004, 0.9, Vector3(x, 2.75, z), mat(Color(0.1, 0.1, 0.1)))
+		var sh := cyl(0.07, 0.2, Vector3(x, 2.22, z), shade_m, 0.26)
+		sh.mesh.cap_bottom = false
+		var bm := MeshInstance3D.new()
+		var bs := SphereMesh.new()
+		bs.radius = 0.06
+		bs.height = 0.12
+		bm.mesh = bs
+		bm.material_override = bulb
+		bm.position = Vector3(x, 2.12, z)
+		add_child(bm)
+		var ol := OmniLight3D.new()
+		ol.position = Vector3(x, 2.0, z)
+		ol.light_energy = 1.1
+		ol.omni_range = 4.0
+		ol.light_color = Color(1.0, 0.85, 0.65)
+		add_child(ol)
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(0.2, 2.6, 1.2)
+	fill.light_energy = 0.6
+	fill.omni_range = 5.0
+	fill.light_color = Color(1.0, 0.95, 0.9)
+	add_child(fill)
+	# dado rail and skirting
+	box(Vector3(9, 0.04, 0.03), Vector3(0, 1.02, -3.13), mat(Color(0.97, 0.95, 0.9), 0.4))
+	box(Vector3(9, 0.1, 0.03), Vector3(0, 0.05, -3.13), mat(Color(0.97, 0.95, 0.9), 0.4))
+	# glowing clinic sign
+	var sign_bg := box(Vector3(2.2, 0.42, 0.04), Vector3(-0.35, 2.78, -3.12), mat(Color(0.12, 0.13, 0.15), 0.3))
+	var sign := Label3D.new()
+	sign.text = "DEEP CLEAN  ·  EAR CLINIC"
+	sign.font_size = 96
+	sign.pixel_size = 0.0016
+	sign.outline_size = 10
+	sign.outline_modulate = Color(1.0, 0.45, 0.1, 0.6)
+	sign.modulate = Color(1.6, 0.9, 0.4)
+	sign.shaded = false
+	sign.position = Vector3(-0.35, 2.78, -3.09)
+	add_child(sign)
 	# window with daylight on the left wall
 	var sky := StandardMaterial3D.new()
 	sky.albedo_color = Color(0.75, 0.88, 1.0)
@@ -189,13 +223,34 @@ func _build_room() -> void:
 	box(Vector3(0.24, 0.012, 0.3), Vector3(-0.4, 0.956, 1.86), mat(Color(0.97, 0.97, 0.95), 0.9), Vector3(0, 12, 0))
 	# waiting area divider with planters, hides the seats
 	box(Vector3(5.6, 0.98, 0.3), Vector3(0, 0.49, -0.25), accent)
+	# slatted oak front on the divider
+	var slat := mat(Color(0.7, 0.48, 0.3), 0.5)
+	for i in 46:
+		box(Vector3(0.07, 0.9, 0.03), Vector3(-2.75 + i * 0.12, 0.47, -0.09), slat)
 	box(Vector3(5.7, 0.04, 0.36), Vector3(0, 0.99, -0.25), wood)
 	for x in [-2.4, 2.4]:
 		_plant(Vector3(x, 1.01, -0.25))
-	# chairs (backs visible above the divider)
-	var chair := mat(Color(0.25, 0.32, 0.4), 0.55)
+	# upholstered chairs (backs visible above the divider)
+	var uph := mat(Color(0.86, 0.36, 0.3), 0.75)
+	var chrome := mat(Color(0.8, 0.8, 0.82), 0.2, 1.0)
 	for i in 5:
-		box(Vector3(0.52, 0.6, 0.08), Vector3(-1.5 + i * 0.75, 1.0, -1.12), chair, Vector3(-8, 0, 0))
+		var x := -1.5 + i * 0.75
+		var back := MeshInstance3D.new()
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.1
+		cap.height = 0.62
+		back.mesh = cap
+		back.material_override = uph
+		cap.radius = 0.24
+		cap.height = 0.7
+		back.scale = Vector3(1.0, 1.0, 0.45)
+		back.rotation_degrees = Vector3(-8, 0, 0)
+		back.position = Vector3(x, 1.08, -1.13)
+		add_child(back)
+		box(Vector3(0.56, 0.12, 0.5), Vector3(x, 0.52, -0.9), uph)
+		for lx in [-0.24, 0.24]:
+			cyl(0.012, 0.5, Vector3(x + lx, 0.25, -0.75), chrome)
+			cyl(0.012, 0.5, Vector3(x + lx, 0.25, -1.08), chrome)
 	# wall clock, posters and a "now serving" screen
 	var clock := cyl(0.22, 0.05, Vector3(1.8, 2.35, -3.13), mat(Color(0.97, 0.97, 0.97), 0.3))
 	clock.rotation_degrees = Vector3(90, 0, 0)
