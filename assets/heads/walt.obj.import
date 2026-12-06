@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://brsjvm0mekm43"
+path="res://.godot/imported/walt.obj-4060a0c765af3706a43807c23a2fd78a.mesh"
+
+[deps]
+
+files=["res://.godot/imported/walt.obj-4060a0c765af3706a43807c23a2fd78a.mesh"]
+
+source_file="res://assets/heads/walt.obj"
+dest_files=["res://.godot/imported/walt.obj-4060a0c765af3706a43807c23a2fd78a.mesh", "res://.godot/imported/walt.obj-4060a0c765af3706a43807c23a2fd78a.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=false
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false
